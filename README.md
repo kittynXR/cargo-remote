@@ -35,7 +35,7 @@ You can place a config file called `.cargo-remote.toml` in the same directory as
 `Cargo.toml` or at `~/.config/cargo-remote/cargo-remote.toml`. There you can define a
 default remote build host and user. It can be overridden by the `-r` flag.
 
-Example config file:
+Example config file for Linux/Unix remote:
 ```toml
 [[remote]]
 name = "myRemote" # Not needed for a single remote
@@ -43,6 +43,18 @@ host = "myUser@myServer" # Could also be a ssh config entry
 ssh_port = 42 # defaults to 22
 temp_dir = "~/rust" # Default is "~/remote-builds"
 env = "~/.profile" # Default is "/etc/profile"
+remote_os = "unix" # Default, can be omitted
+```
+
+Example config file for Windows remote:
+```toml
+[[remote]]
+name = "windows-build"
+host = "user@windows-server"
+ssh_port = 22
+temp_dir = "C:\\Users\\user\\remote-builds"
+remote_os = "windows" # Required for Windows remotes
+env = "" # Not used for Windows
 ```
 
 ### Flags and options
@@ -69,6 +81,7 @@ OPTIONS:
     -d, --rustup-default <rustup_default>    Rustup default (stable|beta|nightly) [default: stable]
     -p, --remote-ssh-port <ssh_port>         The ssh port to communicate with the build server
     -t, --remote-temp-dir <temp_dir>         The directory where cargo builds the project
+        --remote-os <remote_os>              Remote OS type (unix or windows) [default: unix]
 
 ARGS:
     <command>              cargo command that will be executed remotely

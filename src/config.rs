@@ -8,6 +8,7 @@ pub struct Remote {
     pub ssh_port: u16,
     pub temp_dir: String,
     pub env: String,
+    pub remote_os: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -17,6 +18,7 @@ struct PartialRemote {
     pub ssh_port: Option<u16>,
     pub temp_dir: Option<String>,
     pub env: Option<String>,
+    pub remote_os: Option<String>,
 }
 
 impl Default for Remote {
@@ -27,6 +29,7 @@ impl Default for Remote {
             ssh_port: 22,
             temp_dir: "~/remote-builds".to_string(),
             env: "/etc/profile".to_string(),
+            remote_os: "unix".to_string(),
         }
     }
 }
@@ -38,12 +41,14 @@ impl From<PartialRemote> for Remote {
         let ssh_port = minimal_remote.ssh_port.unwrap_or(default.ssh_port);
         let temp_dir = minimal_remote.temp_dir.unwrap_or(default.temp_dir);
         let env = minimal_remote.env.unwrap_or(default.env);
+        let remote_os = minimal_remote.remote_os.unwrap_or(default.remote_os);
         Remote {
             name,
             host: minimal_remote.host,
             ssh_port,
             temp_dir,
             env,
+            remote_os,
         }
     }
 }
@@ -103,6 +108,7 @@ impl Config {
             ssh_port: opts.ssh_port.unwrap_or(blueprint_remote.ssh_port),
             temp_dir: opts.temp_dir.clone().unwrap_or_else(|| blueprint_remote.temp_dir.clone()),
             env: opts.env.clone().unwrap_or_else(|| blueprint_remote.env.clone()),
+            remote_os: opts.remote_os.clone().unwrap_or_else(|| blueprint_remote.remote_os.clone()),
         })
     }
 }

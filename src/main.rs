@@ -34,6 +34,13 @@ pub struct RemoteOpts {
         help = "Environment profile. default_value = /etc/profile"
     )]
     env: Option<String>,
+
+    #[clap(
+        long = "remote-os",
+        help = "Remote OS type (unix or windows)",
+        default_value = "unix"
+    )]
+    remote_os: Option<String>,
 }
 
 #[derive(Parser, Debug)]
@@ -159,11 +166,31 @@ fn main() {
         rsync_to.arg("--exclude").arg(".*");
     }
 
+    // Handle rsync path differently for Windows remotes
+    let (rsync_path_cmd, remote_path) = if remote.remote_os.to_lowercase() == "windows" {
+        // For Windows, we need to use Cygwin-style paths for rsync
+        // Convert C:\path to /cygdrive/c/path
+        let cygwin_path = if build_path.starts_with("C:\\") || build_path.starts_with("c:\\") {
+            format!("/cygdrive/c/{}", build_path[3..].replace('\\', "/"))
+        } else {
+            build_path.clone()
+        };
+        (
+            format!("powershell -Command \"New-Item -ItemType Directory -Force -Path '{}' | Out-Null\"; rsync", build_path.replace('/', "\\")),
+            format!("{}:{}", build_server, cygwin_path)
+        )
+    } else {
+        (
+            "mkdir -p remote-builds && rsync".to_string(),
+            format!("{}:{}", build_server, build_path)
+        )
+    };
+    
     rsync_to
         .arg("--rsync-path")
-        .arg("mkdir -p remote-builds && rsync")
+        .arg(rsync_path_cmd)
         .arg(format!("{}/", project_dir))
-        .arg(format!("{}:{}", build_server, build_path))
+        .arg(remote_path)
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .stdin(Stdio::inherit())
@@ -175,15 +202,45 @@ fn main() {
     info!("Build ENV: {:?}", build_env);
     info!("Environment profile: {:?}", remote.env);
     info!("Build path: {:?}", build_path);
-    let build_command = format!(
-        "source {}; rustup default {}; cd {}; {} cargo {} {}",
-        remote.env,
-        rustup_default,
-        build_path,
-        build_env,
-        command,
-        options.join(" ")
-    );
+    info!("Remote OS: {:?}", remote.remote_os);
+    
+    let build_command = if remote.remote_os.to_lowercase() == "windows" {
+        // Windows PowerShell command
+        let env_setup = if !build_env.is_empty() {
+            build_env.split(',')
+                .map(|env_var| {
+                    if let Some((key, value)) = env_var.split_once('=') {
+                        format!("$env:{}='{}'", key, value)
+                    } else {
+                        env_var.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        } else {
+            String::new()
+        };
+        
+        format!(
+            "rustup default {}; cd '{}'; {}; cargo {} {}",
+            rustup_default,
+            build_path.replace('/', "\\"),
+            env_setup,
+            command,
+            options.join(" ")
+        )
+    } else {
+        // Unix/Linux command (original behavior)
+        format!(
+            "source {}; rustup default {}; cd {}; {} cargo {} {}",
+            remote.env,
+            rustup_default,
+            build_path,
+            build_env,
+            command,
+            options.join(" ")
+        )
+    };
 
     info!("Starting build process.");
     let output = Command::new("ssh")
@@ -203,6 +260,18 @@ fn main() {
     if let Some(file_name) = copy_back {
         info!("Transferring artifacts back to client.");
         let file_name = file_name.unwrap_or_else(String::new);
+        let remote_target_path = if remote.remote_os.to_lowercase() == "windows" {
+            // Use Cygwin-style paths for rsync on Windows
+            let cygwin_path = if build_path.starts_with("C:\\") || build_path.starts_with("c:\\") {
+                format!("/cygdrive/c/{}", build_path[3..].replace('\\', "/"))
+            } else {
+                build_path.clone()
+            };
+            format!("{}:{}target/{}", build_server, cygwin_path, file_name)
+        } else {
+            format!("{}:{}target/{}", build_server, build_path, file_name)
+        };
+        
         Command::new("rsync")
             .arg("-a")
             .arg("--delete")
@@ -210,10 +279,7 @@ fn main() {
             .arg("-e")
             .arg(format!("ssh -p {}", remote.ssh_port))
             .arg(PROGRESS_FLAG)
-            .arg(format!(
-                "{}:{}target/{}",
-                build_server, build_path, file_name
-            ))
+            .arg(remote_target_path)
             .arg(format!(
                 "{}/target/{}",
                 project_dir,
@@ -234,6 +300,18 @@ fn main() {
 
     if !no_copy_lock {
         info!("Transferring Cargo.lock file back to client.");
+        let remote_lock_path = if remote.remote_os.to_lowercase() == "windows" {
+            // Use Cygwin-style paths for rsync on Windows
+            let cygwin_path = if build_path.starts_with("C:\\") || build_path.starts_with("c:\\") {
+                format!("/cygdrive/c/{}", build_path[3..].replace('\\', "/"))
+            } else {
+                build_path.clone()
+            };
+            format!("{}:{}Cargo.lock", build_server, cygwin_path)
+        } else {
+            format!("{}:{}Cargo.lock", build_server, build_path)
+        };
+        
         Command::new("rsync")
             .arg("-a")
             .arg("--delete")
@@ -241,7 +319,7 @@ fn main() {
             .arg("-e")
             .arg(format!("ssh -p {}", remote.ssh_port))
             .arg(PROGRESS_FLAG)
-            .arg(format!("{}:{}Cargo.lock", build_server, build_path))
+            .arg(remote_lock_path)
             .arg(format!("{}/Cargo.lock", project_dir))
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit())
