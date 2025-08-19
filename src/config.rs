@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use directories::ProjectDirs;
 
 #[derive(Debug, Clone)]
 pub struct Remote {
@@ -64,25 +65,25 @@ pub struct Config {
 
 impl Config {
     pub fn new(project_dir: &std::path::Path) -> Result<Self, config::ConfigError> {
-        let mut conf = config::Config::new();
+        let mut conf = config::Config::builder();
 
-        if let Some(config_file) = xdg::BaseDirectories::with_prefix("cargo-remote")
-            .ok()
-            .and_then(|base| base.find_config_file("cargo-remote.toml"))
-        {
-            conf.merge(config::File::from(config_file))?;
+        if let Some(proj_dirs) = ProjectDirs::from("", "", "cargo-remote") {
+            let config_file = proj_dirs.config_dir().join("cargo-remote.toml");
+            if config_file.is_file() {
+                conf = conf.add_source(config::File::from(config_file));
+            }
         }
 
         let project_config = project_dir.join(".cargo-remote.toml");
         if project_config.is_file() {
-            conf.merge(config::File::from(project_config))?;
+            conf = conf.add_source(config::File::from(project_config));
         }
 
-        conf.try_into()
+        conf.build()?.try_deserialize()
     }
 
     pub fn get_remote(&self, opts: &crate::RemoteOpts) -> Option<Remote> {
-        let remotes: Vec<_> = self.remotes.clone().unwrap_or_default();
+        let remotes = self.remotes.clone().unwrap_or_default();
         let config_remote = match &opts.name {
             Some(remote_name) => remotes
                 .into_iter()
@@ -97,11 +98,11 @@ impl Config {
         };
 
         Some(Remote {
-            name: opts.name.clone().unwrap_or(blueprint_remote.name),
-            host: opts.host.clone().unwrap_or(blueprint_remote.host),
-            ssh_port: opts.ssh_port.clone().unwrap_or(blueprint_remote.ssh_port),
-            temp_dir: opts.temp_dir.clone().unwrap_or(blueprint_remote.temp_dir),
-            env: opts.env.clone().unwrap_or(blueprint_remote.env),
+            name: opts.name.clone().unwrap_or_else(|| blueprint_remote.name.clone()),
+            host: opts.host.clone().unwrap_or_else(|| blueprint_remote.host.clone()),
+            ssh_port: opts.ssh_port.unwrap_or(blueprint_remote.ssh_port),
+            temp_dir: opts.temp_dir.clone().unwrap_or_else(|| blueprint_remote.temp_dir.clone()),
+            env: opts.env.clone().unwrap_or_else(|| blueprint_remote.env.clone()),
         })
     }
 }

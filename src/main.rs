@@ -2,7 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::process::{exit, Command, Stdio};
-use structopt::StructOpt;
+use clap::Parser;
 
 use log::{error, info};
 
@@ -10,88 +10,87 @@ mod config;
 
 const PROGRESS_FLAG: &str = "--info=progress2";
 
-#[derive(StructOpt, Debug)]
+#[derive(Parser, Debug)]
 pub struct RemoteOpts {
     /// The name of the remote specified in the config
-    #[structopt(short = "r", long = "remote")]
+    #[clap(short = 'r', long = "remote")]
     name: Option<String>,
 
     /// Remote ssh build server with user or the name of the ssh entry
-    #[structopt(short = "H", long = "remote-host")]
+    #[clap(short = 'H', long = "remote-host")]
     host: Option<String>,
 
     /// The ssh port to communicate with the build server
-    #[structopt(short = "p", long = "remote-ssh-port")]
+    #[clap(short = 'p', long = "remote-ssh-port")]
     ssh_port: Option<u16>,
 
     /// The directory where cargo builds the project
-    #[structopt(short, long = "remote-temp-dir")]
+    #[clap(short = 't', long = "remote-temp-dir")]
     temp_dir: Option<String>,
 
-    #[structopt(
-        short = "e",
+    #[clap(
+        short = 'e',
         long = "env",
         help = "Environment profile. default_value = /etc/profile"
     )]
     env: Option<String>,
 }
 
-#[derive(StructOpt, Debug)]
-#[structopt(name = "cargo-remote", bin_name = "cargo")]
+#[derive(Parser, Debug)]
+#[clap(name = "cargo-remote", bin_name = "cargo")]
 enum Opts {
-    #[structopt(name = "remote")]
+    #[clap(name = "remote")]
     Remote {
-        #[structopt(flatten)]
+        #[clap(flatten)]
         remote_opts: RemoteOpts,
 
-        #[structopt(
-            short = "b",
+        #[clap(
+            short = 'b',
             long = "build-env",
             help = "Set remote environment variables. RUST_BACKTRACE, CC, LIB, etc. ",
             default_value = "RUST_BACKTRACE=1"
         )]
         build_env: String,
 
-        #[structopt(
-            short = "d",
+        #[clap(
+            short = 'd',
             long = "rustup-default",
             help = "Rustup default (stable|beta|nightly)",
             default_value = "stable"
         )]
         rustup_default: String,
 
-        #[structopt(
-            short = "c",
+        #[clap(
+            short = 'c',
             long = "copy-back",
             help = "Transfer the target folder or specific file from that folder back to the local machine"
         )]
         copy_back: Option<Option<String>>,
 
-        #[structopt(
+        #[clap(
             long = "no-copy-lock",
             help = "don't transfer the Cargo.lock file back to the local machine"
         )]
         no_copy_lock: bool,
 
-        #[structopt(
+        #[clap(
             long = "manifest-path",
             help = "Path to the manifest to execute",
-            default_value = "Cargo.toml",
-            parse(from_os_str)
+            default_value = "Cargo.toml"
         )]
         manifest_path: PathBuf,
 
-        #[structopt(
-            short = "h",
+        #[clap(
+            short = 'h',
             long = "transfer-hidden",
             help = "Transfer hidden files and directories to the build server"
         )]
         hidden: bool,
 
-        #[structopt(help = "cargo command that will be executed remotely")]
+        #[clap(help = "cargo command that will be executed remotely")]
         command: String,
 
-        #[structopt(
+        #[clap(
             help = "cargo options and flags that will be applied remotely",
             name = "remote options"
         )]
@@ -100,7 +99,7 @@ enum Opts {
 }
 
 fn main() {
-    simple_logger::init().unwrap();
+    simple_logger::SimpleLogger::new().init().unwrap();
 
     let Opts::Remote {
         remote_opts,
@@ -112,7 +111,7 @@ fn main() {
         hidden,
         command,
         options,
-    } = Opts::from_args();
+    } = Opts::parse();
 
     let mut metadata_cmd = cargo_metadata::MetadataCommand::new();
     metadata_cmd.manifest_path(manifest_path).no_deps();
@@ -121,7 +120,7 @@ fn main() {
     let project_dir = project_metadata.workspace_root;
     info!("Project dir: {:?}", project_dir);
 
-    let conf = match config::Config::new(&project_dir) {
+    let conf = match config::Config::new(project_dir.as_std_path()) {
         Ok(conf) => conf,
         Err(error) => {
             error!("{}", error);
@@ -148,7 +147,7 @@ fn main() {
     // transfer project to build server
     let mut rsync_to = Command::new("rsync");
     rsync_to
-        .arg("-a".to_owned())
+        .arg("-a")
         .arg("--delete")
         .arg("--compress")
         .arg("-e")
@@ -164,7 +163,7 @@ fn main() {
     rsync_to
         .arg("--rsync-path")
         .arg("mkdir -p remote-builds && rsync")
-        .arg(format!("{}/", project_dir.to_string_lossy()))
+        .arg(format!("{}/", project_dir))
         .arg(format!("{}:{}", build_server, build_path))
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
@@ -189,7 +188,7 @@ fn main() {
 
     info!("Starting build process.");
     let output = Command::new("ssh")
-        .args(&["-p", &remote.ssh_port.to_string()])
+        .args(["-p", &remote.ssh_port.to_string()])
         .arg("-t")
         .arg(&build_server)
         .arg(build_command)
@@ -218,7 +217,7 @@ fn main() {
             ))
             .arg(format!(
                 "{}/target/{}",
-                project_dir.to_string_lossy(),
+                project_dir,
                 file_name
             ))
             .stdout(Stdio::inherit())
@@ -244,7 +243,7 @@ fn main() {
             .arg(format!("ssh -p {}", remote.ssh_port))
             .arg(PROGRESS_FLAG)
             .arg(format!("{}:{}Cargo.lock", build_server, build_path))
-            .arg(format!("{}/Cargo.lock", project_dir.to_string_lossy()))
+            .arg(format!("{}/Cargo.lock", project_dir))
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit())
             .stdin(Stdio::inherit())
