@@ -52,8 +52,8 @@ USAGE:
     cargo remote [FLAGS] [OPTIONS] <command> [remote options]...
 
 FLAGS:
-        --help               Prints help information
-    -h, --transfer-hidden    Transfer hidden files and directories to the build server
+    -h, --help               Prints help information
+        --transfer-hidden    Transfer hidden files and directories to the build server
         --no-copy-lock       don't transfer the Cargo.lock file back to the local machine
     -V, --version            Prints version information
 

@@ -81,7 +81,6 @@ enum Opts {
         manifest_path: PathBuf,
 
         #[clap(
-            short = 'h',
             long = "transfer-hidden",
             help = "Transfer hidden files and directories to the build server"
         )]
